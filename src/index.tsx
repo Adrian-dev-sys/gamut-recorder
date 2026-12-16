@@ -1,4 +1,4 @@
-import { ButtonItem, Field, PanelSection, PanelSectionRow, Router, staticClasses } from "@decky/ui";
+import { ButtonItem, PanelSection, PanelSectionRow, Router, staticClasses } from "@decky/ui";
 import { callable, definePlugin } from "@decky/api";
 import { useEffect, useState } from "react";
 
@@ -65,6 +65,19 @@ async function beat() {
   await sendInfo(list.map((a) => a.appid));
 }
 
+/** A label over its value, wrapping instead of cutting long text off. */
+function Info({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <PanelSectionRow>
+      <div style={{ padding: "6px 0", overflowWrap: "anywhere" }}>
+        <div style={{ fontSize: "12px", opacity: 0.7 }}>{label}</div>
+        <div style={{ fontSize: "15px" }}>{value}</div>
+        {note && <div style={{ fontSize: "11px", opacity: 0.6, marginTop: "2px" }}>{note}</div>}
+      </div>
+    </PanelSectionRow>
+  );
+}
+
 function Content() {
   const [st, setSt] = useState<Status | null>(null);
   const load = () => getStatus().then(setSt).catch(() => setSt(null));
@@ -76,21 +89,11 @@ function Content() {
   if (!st) return <PanelSection title="Gamut Recorder">Loading…</PanelSection>;
   return (
     <PanelSection title="Gamut Recorder">
-      <PanelSectionRow>
-        <Field label="Address" description={st.listening ? `Enter this in Gamut → Settings → Steam Deck (or ${st.host}.local)` : "Not reachable: the port is in use"}>
-          {st.ip}:{st.port}
-        </Field>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <Field label="Pairing code">{st.code}</Field>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <Field label="Sessions recorded">{st.seq}</Field>
-      </PanelSectionRow>
+      <Info label="Address" value={`${st.ip}:${st.port}`} note={st.listening ? `or ${st.host}.local — enter it in Gamut → Settings → Steam Deck` : "Not reachable: the port is in use"} />
+      <Info label="Pairing code" value={st.code} />
+      <Info label="Sessions recorded" value={String(st.seq)} />
       {st.open.length > 0 && (
-        <PanelSectionRow>
-          <Field label="Recording">{st.open.join(", ")}</Field>
-        </PanelSectionRow>
+        <Info label="Recording" value={st.open.join(", ")} />
       )}
       <PanelSectionRow>
         <ButtonItem layout="below" onClick={() => newCode().then(load)}>
