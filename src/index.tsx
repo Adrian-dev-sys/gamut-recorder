@@ -33,16 +33,22 @@ function running(): Running[] {
 function details(appid: number): Promise<any | null> {
   return new Promise((resolve) => {
     let reg: { unregister: () => void } | null = null;
+    let done = false;
     const timer = setTimeout(() => {
+      done = true;
       reg?.unregister();
       resolve(null);
     }, 1000);
     try {
       reg = SteamClient.Apps.RegisterForAppDetails(appid, (d: any) => {
+        if (done) return;
+        done = true;
         clearTimeout(timer);
         reg?.unregister();
         resolve(d);
       });
+      // Steam may answer before registering returns: unregister now.
+      if (done) reg?.unregister();
     } catch {
       clearTimeout(timer);
       resolve(null);
@@ -54,7 +60,8 @@ async function sendInfo(ids: number[]) {
   for (const id of await needsInfo(ids)) {
     const d = await details(id);
     if (!d) continue;
-    const name = appStore?.GetAppOverviewByAppID?.(id)?.display_name ?? d.strDisplayName ?? "";
+    const store = typeof appStore !== "undefined" ? appStore : null;
+    const name = store?.GetAppOverviewByAppID?.(id)?.display_name ?? d.strDisplayName ?? "";
     await appInfo(id, name, d.strShortcutExe ?? "", d.strShortcutLaunchOptions ?? "", d.strShortcutStartDir ?? "");
   }
 }

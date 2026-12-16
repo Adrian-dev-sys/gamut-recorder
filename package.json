@@ -1,6 +1,6 @@
 {
   "name": "gamut-recorder",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Records Steam Deck play sessions for Gamut",
   "type": "module",
   "private": true,

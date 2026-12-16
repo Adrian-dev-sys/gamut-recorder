@@ -82,6 +82,39 @@ class RecorderTest(unittest.TestCase):
         rows = [("1", 0, 100), ("1", 100, 50), ("1", 1000, 60), ("2", 50, 10)]
         self.assertEqual(gr.merge_rows(rows), [("1", 0, 150), ("1", 1000, 1060), ("2", 50, 60)])
 
+    def test_torn_line_and_seq_after_a_crash(self):
+        self.play([{"appid": 5, "name": "A"}], 120)
+        self.play([], 15)
+        path = os.path.join(self.dir, "sessions.jsonl")
+        # Power cut: a half line, and state.json from before the session.
+        with open(path, "a", encoding="utf-8") as f:
+            f.write('{"seq": 2, "id": "x"')
+        with open(os.path.join(self.dir, "state.json"), encoding="utf-8") as f:
+            st = json.load(f)
+        st["seq"] = 0
+        with open(os.path.join(self.dir, "state.json"), "w", encoding="utf-8") as f:
+            json.dump(st, f)
+        rec = gr.Recorder(self.dir, self.clock)
+        self.assertEqual(rec.status()["seq"], 1)
+        self.rec = rec
+        self.play([{"appid": 6, "name": "B"}], 120)
+        self.play([], 15)
+        got = rec.sessions_after(1)
+        self.assertEqual([(s["seq"], s["name"]) for s in got], [(2, "B")])
+
+    def test_utc_and_local_times(self):
+        self.assertEqual(gr.local_epoch("2025-03-01T10:00:00Z"), 1740823200)
+        self.assertEqual(gr.local_epoch("2025-03-01T10:00:00"), int(datetime(2025, 3, 1, 10).timestamp()))
+
+    def test_unreadable_playtime_is_an_error(self):
+        home = tempfile.mkdtemp()
+        folder = os.path.join(home, "data", "SDH-PlayTime", "users", "765")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "storage.db"), "wb") as f:
+            f.write(b"not a database" * 100)
+        with self.assertRaises(OSError):
+            gr.playtime_history(home, before=2_000_000_000)
+
     def test_playtime_history(self):
         home = tempfile.mkdtemp()
         folder = os.path.join(home, "data", "SDH-PlayTime", "users", "765")
@@ -144,6 +177,15 @@ class ServerTest(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as e:
                 self.get(bad, code)
             self.assertEqual(e.exception.code, 404, bad)
+
+    def test_escaped_names(self):
+        d = os.path.join(self.srv.user_home, ".local", "share", "Steam", "userdata", "1", "760", "remote", "42", "screenshots")
+        os.makedirs(d)
+        with open(os.path.join(d, "boss fight.jpg"), "wb") as fh:
+            fh.write(b"jpg")
+        req = urllib.request.Request(self.base + "/v1/shot/42/boss%20fight.jpg", headers={"X-Gamut-Code": self.rec.status()["code"]})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertEqual(r.read(), b"jpg")
 
     def test_too_many_wrong_codes_lock_out(self):
         for _ in range(20):

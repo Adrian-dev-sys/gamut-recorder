@@ -13,7 +13,7 @@ import time
 import uuid
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 VERSION = 2
 PORT = 47615
@@ -48,6 +48,11 @@ class Recorder:
                 self.state[k] = v()
                 changed = True
         self.saved_at = 0
+        # A crash between writing a session and saving state must not reuse its seq.
+        last = self._last_seq()
+        if last > self.state["seq"]:
+            self.state["seq"] = last
+            changed = True
         # Sessions left open by a crash or power-off end at their last heartbeat.
         self.sweep()
         if changed:
@@ -70,6 +75,19 @@ class Recorder:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self._path(name))
+
+    def _last_seq(self):
+        last = 0
+        try:
+            with open(self._path("sessions.jsonl"), encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        last = max(last, int(json.loads(line).get("seq", 0)))
+                    except (ValueError, AttributeError):
+                        continue
+        except OSError:
+            pass
+        return last
 
     def _save_state(self):
         self._write("state.json", self.state)
@@ -95,8 +113,21 @@ class Recorder:
             "start": start,
             "end": end,
         }
-        with open(self._path("sessions.jsonl"), "a", encoding="utf-8") as f:
-            f.write(json.dumps(line) + "\n")
+        # State first: a crash after it loses this session at worst, never records it twice.
+        self._save_state()
+        path = self._path("sessions.jsonl")
+        # A line torn by a power-off must not swallow this one.
+        torn = False
+        try:
+            with open(path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                if f.tell() > 0:
+                    f.seek(-1, os.SEEK_END)
+                    torn = f.read(1) != b"\n"
+        except OSError:
+            pass
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(("\n" if torn else "") + json.dumps(line) + "\n")
             f.flush()
             os.fsync(f.fileno())
 
@@ -191,8 +222,8 @@ def merge_rows(rows, gap=300):
 
 
 def local_epoch(text):
-    """PlayTime's naive local `date_time` as a unix time, in the Deck's time zone."""
-    return int(datetime.fromisoformat(text.replace("Z", "")).timestamp())
+    """PlayTime's `date_time` as a unix time: naive ones are the Deck's local time, a "Z" one UTC."""
+    return int(datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp())
 
 
 def read_playtime(db):
@@ -231,10 +262,11 @@ def playtime_history(decky_home, before):
     """PlayTime's sessions ending before `before` (when this recorder started), merged."""
     out = {}
     for db in playtime_dbs(decky_home):
+        # An unreadable database is an error (Gamut tries again), not an empty history.
         try:
             rows, names = read_playtime(db)
-        except sqlite3.Error:
-            continue
+        except sqlite3.Error as e:
+            raise OSError(f"PlayTime database {db}: {e}") from e
         for game, start, end in merge_rows(rows):
             if start >= before or end - start < MIN_SESSION:
                 continue
@@ -299,6 +331,7 @@ class Server:
         self.user_home = user_home
         self.host_name = host_name
         self.fails = {}
+        self.fails_lock = threading.Lock()
         handler = self._handler()
         self.httpd = ThreadingHTTPServer(("0.0.0.0", port), handler)
         self.httpd.daemon_threads = True
@@ -312,14 +345,17 @@ class Server:
         self.httpd.server_close()
 
     def _limited(self, ip):
-        n, since = self.fails.get(ip, (0, 0))
-        return n >= 20 and time.time() - since < 600
+        with self.fails_lock:
+            n, last = self.fails.get(ip, (0, 0))
+            return n >= 20 and time.time() - last < 600
 
     def _failed(self, ip):
-        n, since = self.fails.get(ip, (0, time.time()))
-        if time.time() - since > 600:
-            n, since = 0, time.time()
-        self.fails[ip] = (n + 1, since)
+        # Counted from the latest wrong code: 10 quiet minutes clear it.
+        with self.fails_lock:
+            n, last = self.fails.get(ip, (0, 0))
+            if time.time() - last > 600:
+                n = 0
+            self.fails[ip] = (n + 1, time.time())
 
     def _handler(self):
         srv = self
@@ -347,7 +383,7 @@ class Server:
                     return self._send(401, {"error": "wrong pairing code"})
                 url = urlparse(self.path)
                 q = parse_qs(url.query)
-                parts = [p for p in url.path.split("/") if p]
+                parts = [unquote(p) for p in url.path.split("/") if p]
                 try:
                     if parts == ["v1", "info"]:
                         st = srv.rec.status()
@@ -373,8 +409,10 @@ class Server:
                             return self._send(404, {"error": "no art"})
                         with open(p, "rb") as f:
                             return self._send(200, f.read(), TYPES[os.path.splitext(p)[1].lower()])
-                except (ValueError, OSError) as e:
+                except ValueError as e:
                     return self._send(400, {"error": str(e)})
+                except OSError as e:
+                    return self._send(503, {"error": str(e)})
                 return self._send(404, {"error": "unknown path"})
 
         return Handler

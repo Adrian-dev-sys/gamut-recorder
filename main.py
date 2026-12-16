@@ -49,7 +49,11 @@ class Plugin:
     async def history_ids(self):
         """Shortcut ids in PlayTime's history, so the UI can send their exe and launch options."""
         from gamut_recorder import playtime_history
-        ids = {s["app_id"] for s in playtime_history(decky.DECKY_HOME, self.rec.state["first_at"])}
+        try:
+            ids = {s["app_id"] for s in playtime_history(decky.DECKY_HOME, self.rec.state["first_at"])}
+        except OSError as e:
+            decky.logger.warning(f"Gamut Recorder: {e}")
+            return []
         return self.rec.needs_info(list(ids))
 
     async def status(self):
