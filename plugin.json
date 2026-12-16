@@ -1,0 +1,11 @@
+{
+  "name": "Gamut Recorder",
+  "author": "Gamut",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["playtime"],
+    "description": "Records play sessions on the Steam Deck for Gamut on your PC.",
+    "image": ""
+  }
+}
