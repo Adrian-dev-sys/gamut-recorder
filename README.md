@@ -5,7 +5,7 @@ A [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that 
 ## Install
 1. On the PC: `powershell -ExecutionPolicy Bypass -File .\package.ps1` → `out\Gamut Recorder.zip`.
 2. On the Deck: Decky settings → General → turn on Developer mode, then Developer → Install Plugin from ZIP, and pick the zip (copy it over first, e.g. to Downloads).
-3. Open the plugin in the Quick Access menu: it shows the Deck's address and a pairing code. Enter both in Gamut → Settings → Steam Deck.
+3. Open the plugin in the Quick Access menu: it shows the Deck's address and a pairing code. Enter both in Gamut → Settings → Stores → Steam Deck.
 
 ## What it records
 - A heartbeat every 15 s from the Steam UI sends the running apps (`SteamUIStore.RunningApps`). An app that appears starts a session, one that disappears ends it.

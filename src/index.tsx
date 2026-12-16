@@ -89,7 +89,7 @@ function Content() {
   if (!st) return <PanelSection title="Gamut Recorder">Loading…</PanelSection>;
   return (
     <PanelSection title="Gamut Recorder">
-      <Info label="Address" value={`${st.ip}:${st.port}`} note={st.listening ? `or ${st.host}.local — enter it in Gamut → Settings → Steam Deck` : "Not reachable: the port is in use"} />
+      <Info label="Address" value={`${st.ip}:${st.port}`} note={st.listening ? `or ${st.host}.local — enter it in Gamut → Settings → Stores → Steam Deck` : "Not reachable: the port is in use"} />
       <Info label="Pairing code" value={st.code} />
       <Info label="Sessions recorded" value={String(st.seq)} />
       {st.open.length > 0 && (
