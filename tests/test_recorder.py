@@ -128,6 +128,23 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(info["name"], "steamdeck")
         self.assertEqual(self.get("/v1/sessions?after=0", code)["sessions"], [])
 
+    def test_screenshots(self):
+        d = os.path.join(self.srv.user_home, ".local", "share", "Steam", "userdata", "123", "760", "remote", "3505704110", "screenshots")
+        os.makedirs(os.path.join(d, "thumbnails"))
+        for f in ["20241103123456_1.jpg", "notes.txt"]:
+            with open(os.path.join(d, f), "wb") as fh:
+                fh.write(b"jpg")
+        code = self.rec.status()["code"]
+        shots = self.get("/v1/shots", code)["shots"]
+        self.assertEqual([(s["app_id"], s["file"], s["size"]) for s in shots], [(3505704110, "20241103123456_1.jpg", 3)])
+        req = urllib.request.Request(self.base + "/v1/shot/3505704110/20241103123456_1.jpg", headers={"X-Gamut-Code": code})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertEqual((r.read(), r.headers["Content-Type"]), (b"jpg", "image/jpeg"))
+        for bad in ["/v1/shot/3505704110/..%2F..%2Fx.jpg", "/v1/shot/3505704110/notes.txt", "/v1/shot/1/20241103123456_1.jpg"]:
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.get(bad, code)
+            self.assertEqual(e.exception.code, 404, bad)
+
     def test_too_many_wrong_codes_lock_out(self):
         for _ in range(20):
             with self.assertRaises(urllib.error.HTTPError):

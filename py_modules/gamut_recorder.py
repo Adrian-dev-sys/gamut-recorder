@@ -3,6 +3,7 @@ import glob
 import hmac
 import json
 import os
+import re
 import secrets
 import shutil
 import sqlite3
@@ -14,7 +15,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = 1
+VERSION = 2
 PORT = 47615
 # A heartbeat gap this long means the Deck slept or Steam stopped: the session ended at the last beat.
 GAP = 120
@@ -257,6 +258,38 @@ def find_art(user_home, appid, kind):
     return None
 
 
+SHOT_NAME = re.compile(r"^[\w.\- ]+\.(jpg|jpeg|png|webp)$", re.IGNORECASE)
+
+
+def shot_dirs(user_home, appid="*"):
+    return glob.glob(os.path.join(user_home, ".local", "share", "Steam", "userdata", "*", "760", "remote", str(appid), "screenshots"))
+
+
+def list_shots(user_home):
+    """Every screenshot Steam keeps on the Deck: app id (the folder), file, size, mtime."""
+    out = []
+    for d in shot_dirs(user_home):
+        app = os.path.basename(os.path.dirname(d))
+        if not app.isdigit():
+            continue
+        for f in sorted(os.listdir(d)):
+            p = os.path.join(d, f)
+            if SHOT_NAME.match(f) and os.path.isfile(p):
+                st = os.stat(p)
+                out.append({"app_id": int(app), "file": f, "size": st.st_size, "mtime": int(st.st_mtime)})
+    return out
+
+
+def find_shot(user_home, appid, name):
+    if not SHOT_NAME.match(name):
+        return None
+    for d in shot_dirs(user_home, int(appid)):
+        p = os.path.join(d, name)
+        if os.path.isfile(p):
+            return p
+    return None
+
+
 class Server:
     """Read-only HTTP API for Gamut; every request needs the pairing code."""
 
@@ -326,6 +359,14 @@ class Server:
                         return self._send(200, srv.rec.apps)
                     if parts == ["v1", "playtime"]:
                         return self._send(200, {"sessions": playtime_history(srv.decky_home, srv.rec.state["first_at"])})
+                    if parts == ["v1", "shots"]:
+                        return self._send(200, {"shots": list_shots(srv.user_home)})
+                    if len(parts) == 4 and parts[:2] == ["v1", "shot"]:
+                        p = find_shot(srv.user_home, int(parts[2]), parts[3])
+                        if not p:
+                            return self._send(404, {"error": "no such screenshot"})
+                        with open(p, "rb") as f:
+                            return self._send(200, f.read(), TYPES[os.path.splitext(p)[1].lower()])
                     if len(parts) == 4 and parts[:2] == ["v1", "art"] and parts[3] in ART:
                         p = find_art(srv.user_home, int(parts[2]), parts[3])
                         if not p:

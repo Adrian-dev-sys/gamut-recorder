@@ -24,6 +24,8 @@ Port `47615`. Every request needs the header `X-Gamut-Code: <pairing code>` (das
 | `GET /v1/apps` | `{<appid>: {name, exe, launch, start_dir}}` for shortcuts. |
 | `GET /v1/playtime` | `{sessions: [...]}` from the [PlayTime](https://github.com/0u73r-h34v3n/SDH-PlayTime) plugin's history before `first_at`. |
 | `GET /v1/art/<appid>/<cover\|hero\|logo\|wide>` | The shortcut's custom art from Steam's grid folder, or 404. |
+| `GET /v1/shots` | `{shots: [{app_id, file, size, mtime}]}`: every image in Steam's `userdata/*/760/remote/<appid>/screenshots` (since version 2). |
+| `GET /v1/shot/<appid>/<file>` | One of them, or 404. |
 
 A session: `{seq, id, app_id, name, shortcut, exe, launch, start_dir, start, end}`. `start`/`end` are unix times (UTC), `id` a uuid, `shortcut` true for non-Steam apps (app id ≥ 2³¹). PlayTime sessions have `id` = `pt-<appid>-<start>` and no `seq`/`exe`.
 
